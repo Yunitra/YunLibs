@@ -1,0 +1,6 @@
+name: YunLibs
+version: '1.0.0-SNAPSHOT'
+main: com.yunitra.yunLibs.YunLibs
+api-version: '1.21'
+load: STARTUP
+authors: [ Yunitra ]
