@@ -19,11 +19,23 @@ import kotlin.math.roundToInt
  * Extended options / 扩展选项：
  * - Multi-stop gradient: `<gradient:#c1:#c2:#c3>text</gradient>`
  *   多段渐变：`<gradient:#c1:#c2:#c3>text</gradient>`
- * - Gradient parameters: append `;ratios=a,b,c;speed=1.0;loop=true` after colors.
- *   渐变参数：在颜色后追加 `;ratios=a,b,c;speed=1.0;loop=true`。
- *   Example / 例如：`<g:#00ffff:#ff0000:#0000ff;ratios=1,2,1;speed=1.25;loop=true>text</g>`
- * - Rainbow parameters: `<rainbow;s=1.0;v=1.0;speed=1.0;loop=false>text</rainbow>`
- *   彩虹参数：`<rainbow;s=1.0;v=1.0;speed=1.0;loop=false>text</rainbow>`
+ *
+ * Gradient optional params / 渐变可选参数（在颜色列表后追加，以分号分隔）：
+ * - ratios / ratio / r: `ratios=a,b,c`（数量应为 颜色数-1；不匹配时均分）
+ * - speed / spd / d: `d=1.0`（默认 1.0）
+ * - loop / l: `loop=true|false`（默认 false；true 表示 0..1 循环）
+ * 示例：`<g:#00ffff:#ff0000:#0000ff; r=1,2,1; d=1.25; l=true>text</g>`
+ *
+ * Rainbow optional params / 彩虹可选参数（写在 <r ...> 的开标签上，以分号分隔）：
+ * - saturation / sat / s: `s=1.0`（默认 1.0，范围 0..1）
+ * - value / val / brightness / bright / b / v: `v=1.0`（默认 1.0，范围 0..1）
+ * - speed / spd / d: `d=1.0`（默认 1.0）
+ * - loop / l: `loop=false`（默认 false；true 表示 0..1 循环）
+ * 示例：`<r; sat=0.8; value=0.9; d=2; l=1>text</r>`
+ *
+ * Conflict handling / 冲突处理：
+ * - Duplicate keys are ignored after the first occurrence (first-wins).
+ *   对同一类参数重复定义时，仅第一次生效，后续被忽略。
  *
  * Output is a String containing legacy section codes. For RGB, it emits the
  * 1.16+ format: `§x§R§R§G§G§B§B`.
@@ -33,15 +45,9 @@ object ColorProcessor {
     private val LEGACY_CODE_REGEX = Regex("(?i)([&§])([0-9A-FK-OR])")
     private val HEX_INLINE_REGEX = Regex("<#([0-9a-fA-F]{6})>")
     // gradient: <g:#hex[:#hex...][;ratios=...][;speed=...]>text</g>
-    private val GRADIENT_BLOCK_REGEX = Regex(
-        "<(?:gradient|g):([^>]+)>(.*?)</(?:gradient|g)>",
-        setOf(RegexOption.IGNORE_CASE)
-    )
+    private val GRADIENT_BLOCK_REGEX = Regex("<(?:gradient|g):([^>]+)>(.*?)</(?:gradient|g)>", setOf(RegexOption.IGNORE_CASE))
     // rainbow: <r[;s=...;v=...;speed=...]>text</r>
-    private val RAINBOW_BLOCK_REGEX = Regex(
-        "<(?:rainbow|r)(?:;[^>]*)?>(.*?)</(?:rainbow|r)>",
-        setOf(RegexOption.IGNORE_CASE)
-    )
+    private val RAINBOW_BLOCK_REGEX = Regex("<(?:rainbow|r)(?:;[^>]*)?>(.*?)</(?:rainbow|r)>", setOf(RegexOption.IGNORE_CASE))
 
     /**
      * Process a string, converting supported color tokens to legacy section codes.
@@ -99,42 +105,28 @@ object ColorProcessor {
     }
 
     private data class RGB(val r: Int, val g: Int, val b: Int)
-
-    private data class GradientParams(
-        val colors: List<RGB>,
-        val ratios: List<Double>?,
-        val speed: Double,
-        val loop: Boolean
-    )
-
-    private data class RainbowOpts(
-        val s: Double = 1.0,
-        val v: Double = 1.0,
-        val speed: Double = 1.0,
-        val loop: Boolean = false
-    )
+    private data class GradientParams(val colors: List<RGB>, val ratios: List<Double>?, val speed: Double, val loop: Boolean)
+    private data class RainbowOpts(val s: Double = 1.0, val v: Double = 1.0, val speed: Double = 1.0, val loop: Boolean = false)
 
     private fun hexToRgb(hex: String): RGB {
         val v = hex.trim().removePrefix("#")
-        val r = v.substring(0, 2).toInt(16)
-        val g = v.substring(2, 4).toInt(16)
-        val b = v.substring(4, 6).toInt(16)
-        return RGB(r, g, b)
+        return RGB(v.substring(0, 2).toInt(16), v.substring(2, 4).toInt(16), v.substring(4, 6).toInt(16))
     }
 
     private fun toSectionRgb(hex: String): String {
         val v = hex.uppercase()
         return buildString(14) {
             append('§').append('x')
-            append('§').append(v[0]); append('§').append(v[1])
-            append('§').append(v[2]); append('§').append(v[3])
-            append('§').append(v[4]); append('§').append(v[5])
+            append('§').append(v[0])
+            append('§').append(v[1])
+            append('§').append(v[2])
+            append('§').append(v[3])
+            append('§').append(v[4])
+            append('§').append(v[5])
         }
     }
 
-    private fun toSectionRgb(rgb: RGB): String = toSectionRgb(
-        "%02X%02X%02X".format(rgb.r.coerceIn(0, 255), rgb.g.coerceIn(0, 255), rgb.b.coerceIn(0, 255))
-    )
+    private fun toSectionRgb(rgb: RGB): String = toSectionRgb("%02X%02X%02X".format(rgb.r.coerceIn(0, 255), rgb.g.coerceIn(0, 255), rgb.b.coerceIn(0, 255)))
 
     private fun lerp(a: Double, b: Double, t: Double): Double = a + (b - a) * t
 
@@ -151,13 +143,6 @@ object ColorProcessor {
      */
     private fun applyGradientMulti(text: String, params: GradientParams): String {
         if (text.isEmpty()) return text
-        val chars = text.toCharArray()
-        val visibleIndices = chars.indices.filter { !isControlStart(chars, it) }
-        if (visibleIndices.isEmpty()) return text
-
-        val lastIdx = visibleIndices.lastIndex
-        val sb = StringBuilder(text.length * 14)
-
         // Build piecewise segments [0..1] with cumulative weights
         val colors = params.colors
         if (colors.size == 1) return applySolid(text, colors.first())
@@ -167,7 +152,7 @@ object ColorProcessor {
             List(colors.size - 1) { 1.0 }
         }
         val total = ratios.sum().takeIf { it > 0 } ?: (colors.size - 1).toDouble()
-        val segments = mutableListOf<Pair<Double, Double>>() // startT to endT for each segment
+        val segments = mutableListOf<Pair<Double, Double>>() // startT to endT for each segment; var acc = 0.0
         var acc = 0.0
         for (w in ratios) {
             val startT = acc / total
@@ -175,85 +160,29 @@ object ColorProcessor {
             val endT = acc / total
             segments += startT to endT
         }
-
-        var i = 0
-        while (i < chars.size) {
-            if (isControlStart(chars, i)) {
-                sb.append(chars[i])
-                if (i + 1 < chars.size) sb.append(chars[i + 1])
-                i += 2
-                continue
-            }
-            val vi = visibleIndices.binarySearch(i)
-            val pos = if (vi >= 0) vi else -(vi + 1)
-            val baseT = if (lastIdx == 0) 0.0 else pos.toDouble() / lastIdx.toDouble()
-            val scaled = baseT * params.speed
-            val t = if (params.loop) ((scaled % 1.0) + 1.0) % 1.0 else scaled.coerceIn(0.0, 1.0)
-
-            // Find segment
+        return colorizeVisible(text, params.speed, params.loop) { t ->
             var segIdx = 0
             while (segIdx < segments.size && t > segments[segIdx].second) segIdx++
             val (segStart, segEnd) = if (segIdx >= segments.size) segments.last() else segments[segIdx]
             val localT = if (segEnd > segStart) (t - segStart) / (segEnd - segStart) else 0.0
             val cA = colors[segIdx]
             val cB = colors[segIdx + 1]
-            val rgb = lerp(cA, cB, localT)
-            sb.append(toSectionRgb(rgb)).append(chars[i])
-            i++
+            lerp(cA, cB, localT)
         }
-        return sb.toString()
     }
 
-    private fun applySolid(text: String, color: RGB): String {
-        val sb = StringBuilder(text.length * 14)
-        val prefix = toSectionRgb(color)
-        var i = 0
-        val chars = text.toCharArray()
-        while (i < chars.size) {
-            if (isControlStart(chars, i)) {
-                sb.append(chars[i])
-                if (i + 1 < chars.size) sb.append(chars[i + 1])
-                i += 2
-            } else {
-                sb.append(prefix).append(chars[i])
-                i++
-            }
-        }
-        return sb.toString()
-    }
+    private fun applySolid(text: String, color: RGB): String =
+        colorizeVisible(text, speed = 1.0, loop = false) { _ -> color }
 
     /**
      * Apply a rainbow across visible characters in the text with options.
      * 对文本的可见字符应用彩虹渐变，支持可选参数。
      */
-    private fun applyRainbow(text: String, opts: RainbowOpts): String {
-        if (text.isEmpty()) return text
-        val chars = text.toCharArray()
-        val visibleIndices = chars.indices.filter { !isControlStart(chars, it) }
-        if (visibleIndices.isEmpty()) return text
-
-        val lastIdx = visibleIndices.lastIndex
-        val sb = StringBuilder(text.length * 14)
-        var i = 0
-        while (i < chars.size) {
-            if (isControlStart(chars, i)) {
-                sb.append(chars[i])
-                if (i + 1 < chars.size) sb.append(chars[i + 1])
-                i += 2
-                continue
-            }
-            val vi = visibleIndices.binarySearch(i)
-            val pos = if (vi >= 0) vi else -(vi + 1)
-            val baseT = if (lastIdx == 0) 0.0 else pos.toDouble() / lastIdx.toDouble()
-            val scaled = baseT * opts.speed
-            val t = if (opts.loop) ((scaled % 1.0) + 1.0) % 1.0 else scaled.coerceIn(0.0, 1.0)
+    private fun applyRainbow(text: String, opts: RainbowOpts): String =
+        colorizeVisible(text, speed = opts.speed, loop = opts.loop) { t ->
             val hue = (t * 360.0 + 360.0) % 360.0
-            val rgb = hsvToRgb(h = hue, s = opts.s.coerceIn(0.0, 1.0), v = opts.v.coerceIn(0.0, 1.0))
-            sb.append(toSectionRgb(rgb)).append(chars[i])
-            i++
+            hsvToRgb(h = hue, s = opts.s.coerceIn(0.0, 1.0), v = opts.v.coerceIn(0.0, 1.0))
         }
-        return sb.toString()
-    }
 
     private fun isControlStart(chars: CharArray, idx: Int): Boolean {
         if (idx < 0 || idx >= chars.size) return false
@@ -262,8 +191,54 @@ object ColorProcessor {
         return idx + 1 < chars.size && chars[idx + 1].code in CONTROL_CODE_CHARS
     }
 
-    private val CONTROL_CODE_CHARS: Set<Int> =
-        (('0'..'9') + ('a'..'f') + ('k'..'o') + 'r').flatMap { listOf(it.code, it.uppercaseChar().code) }.toSet()
+    private val CONTROL_CODE_CHARS: Set<Int> = (('0'..'9') + ('a'..'f') + ('k'..'o') + 'r').flatMap { listOf(it.code, it.uppercaseChar().code) }.toSet()
+
+    /**
+     * Traverse the text, output each visible character with the color prefix of rgbAt(t);
+     * t is the parameter based on the position of the visible character (0..1),
+     * then transformed by speed/loop: scaled = baseT * speed; if loop=true, loop 0..1, otherwise truncate.
+     * 遍历文本，将每个可见字符以 rgbAt(t) 的颜色前缀输出；t 为基于可见字符位置（0..1）的参数，
+     * 再经 speed/loop 变换：scaled = baseT * speed；loop=true 时按 0..1 循环，否则截断。
+     */
+    private inline fun colorizeVisible(
+        text: String,
+        speed: Double,
+        loop: Boolean,
+        rgbAt: (t: Double) -> RGB
+    ): String {
+        if (text.isEmpty()) return text
+        val chars = text.toCharArray()
+
+        // 预扫描：统计可见字符数量
+        var i = 0
+        var visibleCount = 0
+        while (i < chars.size) {
+            if (isControlStart(chars, i)) { i += 2 } else { visibleCount++; i++ }
+        }
+        if (visibleCount == 0) return text
+        val lastIdx = visibleCount - 1
+
+        // 第二次遍历：按可见字符位置着色
+        val sb = StringBuilder(text.length * 14)
+        i = 0
+        var vPos = 0
+        while (i < chars.size) {
+            if (isControlStart(chars, i)) {
+                sb.append(chars[i])
+                if (i + 1 < chars.size) sb.append(chars[i + 1])
+                i += 2
+                continue
+            }
+            val baseT = if (lastIdx == 0) 0.0 else vPos.toDouble() / lastIdx.toDouble()
+            val scaled = baseT * speed
+            val t = if (loop) ((scaled % 1.0) + 1.0) % 1.0 else scaled.coerceIn(0.0, 1.0)
+            val rgb = rgbAt(t)
+            sb.append(toSectionRgb(rgb)).append(chars[i])
+            vPos++
+            i++
+        }
+        return sb.toString()
+    }
 
     // HSV [0..360, 0..1, 0..1]
     private fun hsvToRgb(h: Double, s: Double, v: Double): RGB {
@@ -299,22 +274,35 @@ object ColorProcessor {
         var ratios: List<Double>? = null
         var speed = 1.0
         var loop = false
+        var ratiosSet = false
+        var speedSet = false
+        var loopSet = false
         for (i in 1 until parts.size) {
             val kv = parts[i].trim()
             val eq = kv.indexOf('=')
             if (eq <= 0) continue
-            val key = kv.substring(0, eq).lowercase()
-            val value = kv.substring(eq + 1)
+            val key = kv.substring(0, eq).trim().lowercase()
+            val value = kv.substring(eq + 1).trim()
             when (key) {
-                "ratios" -> {
-                    val nums = value.split(',').mapNotNull { runCatching { it.trim().toDouble() }.getOrNull() }
-                    if (nums.isNotEmpty()) ratios = nums
+                in setOf("ratios", "ratio", "r") -> {
+                    if (!ratiosSet) {
+                        val nums = value.split(',').mapNotNull { runCatching { it.trim().toDouble() }.getOrNull() }
+                        if (nums.isNotEmpty()) { ratios = nums; ratiosSet = true }
+                    }
                 }
-                "speed" -> speed = runCatching { value.toDouble() }.getOrDefault(1.0)
-                "loop" -> loop = parseBoolean(value)
+                in setOf("speed", "spd", "d") -> {
+                    if (!speedSet) { speed = runCatching { value.toDouble() }.getOrDefault(1.0); speedSet = true }
+                }
+                in setOf("loop", "l") -> {
+                    if (!loopSet) { loop = parseBoolean(value); loopSet = true }
+                }
             }
         }
-        val safeColors = if (colors.size >= 2) colors else listOf(RGB(255, 255, 255), RGB(255, 255, 255))
+        val safeColors = when (colors.size) {
+            0 -> listOf(RGB(255, 255, 255), RGB(255, 255, 255))
+            1 -> listOf(colors[0], colors[0])
+            else -> colors
+        }
         return GradientParams(safeColors, ratios, speed, loop)
     }
 
@@ -325,6 +313,10 @@ object ColorProcessor {
         var v = 1.0
         var speed = 1.0
         var loop = false
+        var sSet = false
+        var vSet = false
+        var speedSet = false
+        var loopSet = false
         for (i in 1 until parts.size) {
             val kv = parts[i]
             val eq = kv.indexOf('=')
@@ -332,20 +324,22 @@ object ColorProcessor {
             val key = kv.substring(0, eq).trim().lowercase()
             val value = kv.substring(eq + 1).trim()
             when (key) {
-                "s" -> s = runCatching { value.toDouble() }.getOrDefault(1.0)
-                "v" -> v = runCatching { value.toDouble() }.getOrDefault(1.0)
-                "speed" -> speed = runCatching { value.toDouble() }.getOrDefault(1.0)
-                "loop" -> loop = parseBoolean(value)
+                // saturation
+                in setOf("s", "sat", "saturation") -> if (!sSet) { s = runCatching { value.toDouble() }.getOrDefault(1.0); sSet = true }
+                // value/brightness
+                in setOf("v", "val", "value", "b", "bright", "brightness") -> if (!vSet) { v = runCatching { value.toDouble() }.getOrDefault(1.0); vSet = true }
+                // speed
+                in setOf("speed", "spd", "d") -> if (!speedSet) { speed = runCatching { value.toDouble() }.getOrDefault(1.0); speedSet = true }
+                // loop boolean
+                in setOf("loop", "l") -> if (!loopSet) { loop = parseBoolean(value); loopSet = true }
             }
         }
         return RainbowOpts(s.coerceIn(0.0, 1.0), v.coerceIn(0.0, 1.0), speed, loop)
     }
 
-    private fun parseBoolean(value: String): Boolean {
-        return when (value.trim().lowercase()) {
-            "1", "true", "yes", "y", "on" -> true
-            else -> false
-        }
+    private fun parseBoolean(value: String): Boolean = when (value.trim().lowercase()) {
+        "1", "true", "yes", "y", "on" -> true
+        else -> false
     }
 
     // --- ANSI conversion for console logging ---
@@ -429,7 +423,7 @@ object ColorProcessor {
             'n' -> "\u001B[4m"   // underline
             'o' -> "\u001B[3m"   // italic
             'm' -> "\u001B[9m"   // strikethrough
-            'k' -> null           // obfuscated not supported in ANSI
+            'k' -> null          // obfuscated not supported in ANSI
             'r' -> "\u001B[0m"   // reset
             else -> null
         }

@@ -42,10 +42,6 @@ object Logger {
     @Volatile
     var enableAnsiForConsole: Boolean = true
 
-    // Cache ANSI support detection
-    @Volatile
-    private var ansiSupportedCache: Boolean? = null
-
     /**
      * Per-plugin debug levels (keyed by plugin name).
      * 按插件维度的调试级别（使用插件名作为键）。
@@ -122,7 +118,7 @@ object Logger {
         val decorated = decorate(message)
         val processed = if (enableColorProcessing) ColorProcessor.process(decorated) else decorated
         val msg = if (enableAnsiForConsole) {
-            if (isAnsiSupported()) ColorProcessor.toAnsi(processed) else ColorProcessor.strip(processed)
+            ColorProcessor.toAnsi(processed)
         } else {
             ColorProcessor.strip(processed) // explicitly avoid leaking § codes in plain console
         }
@@ -131,39 +127,6 @@ object Logger {
         } else {
             ctx.logger.log(level, msg)
         }
-    }
-
-    private fun isAnsiSupported(): Boolean {
-        ansiSupportedCache?.let { return it }
-        // Heuristics based on common env vars and platforms
-        val env = System.getenv()
-        val os = System.getProperty("os.name").lowercase()
-        var supported = false
-        // Common indicators
-        val term = env["TERM"]?.lowercase()
-        val colorTerm = env["COLORTERM"]?.lowercase()
-        if (!term.isNullOrEmpty()) {
-            if (term.contains("xterm") || term.contains("ansi") || term.contains("vt100") || term.contains("screen") || term.contains("linux") || term.contains("cygwin")) {
-                supported = true
-            }
-        }
-        if (!colorTerm.isNullOrEmpty()) {
-            if (colorTerm.contains("truecolor") || colorTerm.contains("24bit") || colorTerm.contains("ansi")) supported = true
-        }
-        // Windows terminals
-        if (os.contains("windows")) {
-            // Windows Terminal / VS Code / ConEmu / ANSICON
-            if (env.containsKey("WT_SESSION") || env.containsKey("TERM_PROGRAM") || env.containsKey("VSCODE_PID") ||
-                env.containsKey("ConEmuANSI") || env.containsKey("ANSICON") || env.containsKey("CI")) {
-                supported = true
-            }
-        }
-        // If Java console is null (e.g., redirected), avoid ANSI
-        if (System.console() == null) {
-            // don't override true positives from env, but if still false keep false
-        }
-        ansiSupportedCache = supported
-        return supported
     }
 
     /**
